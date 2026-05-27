@@ -1,0 +1,36 @@
+# Local dev/test stack — mirrors the DO App Platform topology (web + worker +
+# Postgres). The jobs table is the queue; no Redis needed.
+#
+#   docker compose up --build
+#   Invoke-RestMethod -Uri http://localhost:8000/jobs -Method Post `
+#     -ContentType 'application/json' -Body '{"text":"hello"}'
+#   Invoke-RestMethod http://localhost:8000/jobs/1   # queued -> processing -> done
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  web:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://app:app@db:5432/app?sslmode=disable
+    ports: ["8000:8000"]
+    depends_on:
+      db: {condition: service_healthy}
+
+  worker:
+    build: .
+    command: python -m app.worker
+    environment:
+      DATABASE_URL: postgresql://app:app@db:5432/app?sslmode=disable
+    depends_on:
+      db: {condition: service_healthy}
